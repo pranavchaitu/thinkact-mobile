@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -8,10 +8,16 @@ import {
   Alert,
   SafeAreaView,
   StatusBar,
-  RefreshControl
+  RefreshControl,
+  Modal,
+  Linking,
+  ActivityIndicator,
+  Dimensions,
+  Image
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { contentData, filterOptions } from '../data/contentData';
+import { WebView } from 'react-native-webview';
+import { Asset } from 'expo-asset';
 import DropdownPicker from './DropdownPicker';
 
 interface ContentItem {
@@ -47,7 +53,25 @@ interface ContentItem {
   };
 }
 
-const ContentLibraryScreen: React.FC = () => {
+interface ContentLibraryScreenProps {
+  onNavigateToChat?: (query: string) => void;
+}
+
+// API Configuration
+// For mobile development, we need to use the host machine's IP address
+const getApiBaseUrl = () => {
+  const HOST_IP = '192.168.1.102'; // Your actual IP address
+  return `http://${HOST_IP}:3000`; // Same as web implementation
+};
+
+const API_BASE_URL = getApiBaseUrl();
+
+const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateToChat }) => {
+  // API and data states
+  const [contentData, setContentData] = useState<ContentItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
   // Search and filter states
   const [searchValue, setSearchValue] = useState('');
   const [selectedDomain, setSelectedDomain] = useState('');
@@ -62,9 +86,159 @@ const ContentLibraryScreen: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 6;
 
+  // PDF Viewer state
+  const [pdfViewer, setPdfViewer] = useState({ isOpen: false, fileName: '', pdfUrl: '' });
+
+  // Filter options from API data
+  const filterOptions = useMemo(() => {
+    const domains = [...new Set(contentData.map(item => item.data[0]?.domain).filter(Boolean))];
+    const departments = [...new Set(contentData.map(item => item.data[0]?.department).filter(Boolean))];
+    const categories = [...new Set(contentData.map(item => item.data[0]?.searchedCategory).filter(Boolean))];
+    const contentLibraries = [...new Set(contentData.map(item => item.data[0]?.contentLibrary).filter(Boolean))];
+    const projects = [...new Set(contentData.map(item => item.project).filter(Boolean))];
+
+    return {
+      domains,
+      departments,
+      categories,
+      contentLibraries,
+      projects
+    };
+  }, [contentData]);
+
+  // API Functions
+  const fetchContentData = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      
+      console.log('Fetching from:', `${API_BASE_URL}/content-library`);
+      console.log('Full API URL:', `${API_BASE_URL}/content-library`);
+      
+      // Add timeout and better error handling
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+      
+      // Note: In a real mobile app, you'd need to handle authentication
+      // For now, using the same endpoint as the web app
+      const response = await fetch(`${API_BASE_URL}/content-library`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          // TODO: Add authorization header when implementing auth
+          // 'Authorization': `Bearer ${accessToken}`,
+        },
+        signal: controller.signal,
+      });
+      
+      clearTimeout(timeoutId);
+      
+      console.log('Response status:', response.status);
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.log('Error response:', errorText);
+        throw new Error(`HTTP ${response.status}: ${errorText}`);
+      }
+      
+      const result = await response.json();
+      console.log('API Response:', result);
+      
+      if (result.success && result.data) {
+        console.log('Transforming data, original count:', result.data.length);
+        
+        // Transform API data to match expected format
+        const transformedContent = result.data.map((content: any) => {
+          // Extract content name from description (before the " - " separator if it exists)
+          const contentName = content.description && content.description.includes(' - ') 
+            ? content.description.split(' - ')[0] 
+            : content.description || 'Untitled';
+          
+          // Extract actual description (after the " - " separator if it exists)
+          const actualDescription = content.description && content.description.includes(' - ')
+            ? content.description.split(' - ').slice(1).join(' - ')
+            : '';
+
+          const transformed = {
+            _id: content._id,
+            id: content._id,
+            rfiName: contentName,
+            rfiTemplateDescription: actualDescription || contentName,
+            contentLibrary: content.library || 'N/A',
+            project: content.project || 'N/A',
+            files: {
+              originalName: content.fileName || 'No file',
+              filename: content.fileName || 'No file',
+            },
+            data: [{
+              id: `data-${content._id}`,
+              domain: content.domain || 'N/A',
+              department: content.department || 'N/A',
+              searchedCategory: content.category || 'N/A',
+              contentLibrary: content.library || 'N/A',
+              project: content.project || 'N/A',
+              agents: [],
+              startDate: content.createdAt,
+              completionDate: content.updatedAt,
+            }],
+            createdAt: content.createdAt,
+            updatedAt: content.updatedAt,
+            assignedRFI: {
+              assignedTo: "",
+              name: "",
+              type: "",
+              rfiName: contentName,
+              status: "",
+            },
+          };
+          
+          console.log('Transformed item:', transformed.rfiName);
+          return transformed;
+        });
+
+        console.log('Setting content data, transformed count:', transformedContent.length);
+        console.log('First item for debugging:', transformedContent[0]);
+        setContentData(transformedContent);
+      } else {
+        console.log('API response missing success or data:', result);
+        throw new Error(result.message || 'Failed to fetch content');
+      }
+    } catch (err) {
+      console.error('Error fetching content:', err);
+      console.error('Error type:', typeof err);
+      console.error('Error name:', err instanceof Error ? err.name : 'Unknown');
+      console.error('Error message:', err instanceof Error ? err.message : String(err));
+      
+      let errorMessage = 'Failed to fetch content';
+      if (err instanceof Error) {
+        if (err.name === 'AbortError') {
+          errorMessage = 'Request timed out. Please check your connection.';
+        } else if (err.message.includes('Network request failed')) {
+          errorMessage = 'Network connection failed. Please check if the server is running and accessible.';
+        } else {
+          errorMessage = err.message;
+        }
+      }
+      
+      setError(errorMessage);
+      // Fallback to empty array on error
+      setContentData([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Load content on component mount
+  useEffect(() => {
+    fetchContentData();
+  }, []);
+
   // Filter and search logic
   const filteredData = useMemo(() => {
-    return contentData.filter((item: ContentItem) => {
+    console.log('Filtering data. contentData length:', contentData.length);
+    console.log('Current filters:', { searchValue, selectedDomain, selectedDepartment, selectedCategory, selectedContentLibrary, selectedProject });
+    
+    const filtered = contentData.filter((item: ContentItem) => {
       // Search filter
       if (searchValue && !item.rfiName.toLowerCase().includes(searchValue.toLowerCase())) {
         return false;
@@ -97,7 +271,10 @@ const ContentLibraryScreen: React.FC = () => {
       
       return true;
     });
-  }, [searchValue, selectedDomain, selectedDepartment, selectedCategory, 
+    
+    console.log('Filtered data length:', filtered.length);
+    return filtered;
+  }, [contentData, searchValue, selectedDomain, selectedDepartment, selectedCategory, 
       selectedContentLibrary, selectedProject]);
 
   // Pagination logic
@@ -126,14 +303,23 @@ const ContentLibraryScreen: React.FC = () => {
   };
 
   const handleAskAI = (content: ContentItem) => {
-    Alert.alert('Ask AI', `Opening AI chat for: ${content.rfiName}`);
+    const query = `Tell me about ${content.rfiName} - ${content.rfiTemplateDescription.substring(0, 100)}...`;
+    if (onNavigateToChat) {
+      onNavigateToChat(query);
+    } else {
+      Alert.alert('Ask AI', `Opening AI chat for: ${content.rfiName}`);
+    }
   };
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => {
+    try {
+      await fetchContentData();
+    } catch (error) {
+      console.error('Error during refresh:', error);
+    } finally {
       setRefreshing(false);
-    }, 1000);
+    }
   };
 
   const formatDate = (dateString: string) => {
@@ -143,6 +329,46 @@ const ContentLibraryScreen: React.FC = () => {
       month: 'short',
       day: 'numeric'
     });
+  };
+
+  const handleViewFile = (fileName: string) => {
+    const pdfUrl = getDemoPdfUrl();
+    setPdfViewer({
+      isOpen: true,
+      fileName: fileName || 'Document',
+      pdfUrl: pdfUrl
+    });
+  };
+
+  const closePdfViewer = () => {
+    setPdfViewer({ isOpen: false, fileName: '', pdfUrl: '' });
+  };
+
+  const getDemoPdfUrl = () => {
+    // Use external PDF that we know works
+    const pdfUrl = 'https://www.pranav.works/self/resume.pdf';
+    
+    // Create HTML page with PDF.js viewer for the external PDF
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>PDF Viewer</title>
+          <style>
+            body { margin: 0; padding: 0; overflow: hidden; }
+            iframe { width: 100%; height: 100vh; border: none; }
+          </style>
+        </head>
+        <body>
+          <iframe src="https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(pdfUrl)}" 
+                  width="100%" height="100%" frameborder="0">
+          </iframe>
+        </body>
+      </html>
+    `;
+    
+    return `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`;
   };
 
 
@@ -204,7 +430,13 @@ const ContentLibraryScreen: React.FC = () => {
           </View>
           <View className="flex-1 ml-2">
             <Text className="text-xs font-medium text-gray-500 mb-1">FILES</Text>
-            <Text className="text-sm text-primary-600">{content.files?.originalName || 'No files'}</Text>
+            {content.files?.originalName ? (
+              <TouchableOpacity onPress={() => handleViewFile(content.files.originalName)}>
+                <Text className="text-sm text-primary-600 underline">{content.files.originalName}</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text className="text-sm text-gray-400">No files</Text>
+            )}
           </View>
         </View>
 
@@ -290,7 +522,7 @@ const ContentLibraryScreen: React.FC = () => {
       <View className="bg-white border-b border-gray-200 px-4 py-4">
         <Text className="text-2xl font-bold text-gray-900">Content Library</Text>
         <Text className="text-sm text-gray-600 mt-1">
-          {filteredData.length} content items available
+          {loading ? 'Loading...' : `${filteredData.length} content items available`}
         </Text>
       </View>
 
@@ -418,7 +650,28 @@ const ContentLibraryScreen: React.FC = () => {
 
         {/* Content List */}
         <View className="mx-4 mt-4">
-          {paginatedData.length > 0 ? (
+          {loading ? (
+            <View className="bg-white rounded-lg p-8 items-center">
+              <ActivityIndicator size="large" color="#2563eb" />
+              <Text className="text-gray-600 mt-4">Loading content...</Text>
+            </View>
+          ) : error ? (
+            <View className="bg-white rounded-lg p-8 items-center">
+              <Ionicons name="alert-circle-outline" size={48} color="#ef4444" />
+              <Text className="text-lg font-medium text-gray-900 mt-4">
+                Error Loading Content
+              </Text>
+              <Text className="text-gray-600 text-center mt-2">
+                {error}
+              </Text>
+              <TouchableOpacity
+                onPress={fetchContentData}
+                className="bg-primary-600 px-6 py-3 rounded-lg mt-4"
+              >
+                <Text className="text-white font-medium">Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : paginatedData.length > 0 ? (
             <>
               {paginatedData.map(renderContentCard)}
               {renderPagination()}
@@ -445,6 +698,73 @@ const ContentLibraryScreen: React.FC = () => {
         {/* Bottom spacing */}
         <View className="h-6" />
       </ScrollView>
+
+      {/* PDF Viewer Modal */}
+      <Modal
+        visible={pdfViewer.isOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+      >
+        <SafeAreaView className="flex-1 bg-white">
+          <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+          
+          {/* Header */}
+          <View className="bg-white border-b border-gray-200 px-4 py-4 flex-row items-center justify-between">
+            <View className="flex-1">
+              <Text className="text-lg font-semibold text-gray-900" numberOfLines={1}>
+                {pdfViewer.fileName}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={closePdfViewer}
+              className="p-2 rounded-full bg-gray-100 ml-4"
+            >
+              <Ionicons name="close" size={24} color="#374151" />
+            </TouchableOpacity>
+          </View>
+
+          {/* PDF Content using WebView */}
+          <View className="flex-1">
+            {pdfViewer.pdfUrl ? (
+              <WebView
+                source={{ uri: pdfViewer.pdfUrl }}
+                style={{ flex: 1 }}
+                startInLoadingState={true}
+                renderLoading={() => (
+                  <View className="flex-1 items-center justify-center bg-white">
+                    <ActivityIndicator size="large" color="#2563eb" />
+                    <Text className="text-gray-600 mt-4">Loading PDF...</Text>
+                  </View>
+                )}
+                onError={(syntheticEvent) => {
+                  const { nativeEvent } = syntheticEvent;
+                  console.warn('WebView error: ', nativeEvent);
+                  Alert.alert('Error', 'Failed to load PDF');
+                }}
+                onHttpError={(syntheticEvent) => {
+                  const { nativeEvent } = syntheticEvent;
+                  console.warn('WebView HTTP error: ', nativeEvent);
+                }}
+                scalesPageToFit={true}
+                bounces={false}
+                scrollEnabled={true}
+                showsHorizontalScrollIndicator={false}
+                showsVerticalScrollIndicator={false}
+                javaScriptEnabled={true}
+                domStorageEnabled={true}
+                allowFileAccess={true}
+                allowFileAccessFromFileURLs={true}
+                allowUniversalAccessFromFileURLs={true}
+              />
+            ) : (
+              <View className="flex-1 items-center justify-center bg-white">
+                <ActivityIndicator size="large" color="#2563eb" />
+                <Text className="text-gray-600 mt-4">Loading PDF...</Text>
+              </View>
+            )}
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 };
