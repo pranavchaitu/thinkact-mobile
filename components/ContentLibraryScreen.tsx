@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { Asset } from 'expo-asset';
 import DropdownPicker from './DropdownPicker';
+import { useTheme, useFontSizes, colors } from './ThemeProvider';
 
 interface ContentItem {
   _id: string;
@@ -30,7 +31,8 @@ interface ContentItem {
   files: {
     originalName: string;
     filename: string;
-  };
+    fileId: string;
+  } | null;
   data: Array<{
     id: string;
     domain: string;
@@ -67,6 +69,9 @@ const getApiBaseUrl = () => {
 const API_BASE_URL = getApiBaseUrl();
 
 const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateToChat }) => {
+  const { isDarkMode } = useTheme();
+  const theme = isDarkMode ? colors.dark : colors.light;
+  const currentFontSizes = useFontSizes();
   // API and data states
   const [contentData, setContentData] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -143,12 +148,15 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
       
       const result = await response.json();
       console.log('API Response:', result);
+      console.log('Sample content item:', result.data?.[0]);
       
       if (result.success && result.data) {
         console.log('Transforming data, original count:', result.data.length);
         
         // Transform API data to match expected format
         const transformedContent = result.data.map((content: any) => {
+          console.log('Original content structure:', content);
+          console.log('Files array:', content.files);
           // Extract content name from description (before the " - " separator if it exists)
           const contentName = content.description && content.description.includes(' - ') 
             ? content.description.split(' - ')[0] 
@@ -166,10 +174,11 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
             rfiTemplateDescription: actualDescription || contentName,
             contentLibrary: content.library || 'N/A',
             project: content.project || 'N/A',
-            files: {
-              originalName: content.fileName || 'No file',
-              filename: content.fileName || 'No file',
-            },
+            files: content.files && content.files.length > 0 ? {
+              originalName: content.files[0].originalName,
+              filename: content.files[0].fileName,
+              fileId: content.files[0]._id, // Use the file's _id as fileId
+            } : null,
             data: [{
               id: `data-${content._id}`,
               domain: content.domain || 'N/A',
@@ -193,6 +202,7 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
           };
           
           console.log('Transformed item:', transformed.rfiName);
+          console.log('Transformed files:', transformed.files);
           return transformed;
         });
 
@@ -331,8 +341,19 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
     });
   };
 
-  const handleViewFile = (fileName: string) => {
-    const pdfUrl = getDemoPdfUrl();
+  const handleViewFile = (fileName: string, fileId?: string) => {
+    let pdfUrl: string;
+    
+    if (fileId) {
+      // Use actual file from server
+      pdfUrl = `${API_BASE_URL}/content-library/file/${fileId}`;
+      console.log('Opening real file:', pdfUrl);
+    } else {
+      // Fallback to demo PDF
+      pdfUrl = getDemoPdfUrl();
+      console.log('Opening demo file:', pdfUrl);
+    }
+    
     setPdfViewer({
       isOpen: true,
       fileName: fileName || 'Document',
@@ -373,11 +394,11 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
 
 
   const renderContentCard = (content: ContentItem) => (
-    <View key={content.id} className="bg-white rounded-lg border border-gray-200 shadow-sm mb-4 p-4">
+    <View key={content.id} style={{ backgroundColor: theme.surface, borderRadius: 8, borderWidth: 1, borderColor: theme.border, marginBottom: 16, padding: 16 }}>
       {/* Header */}
-      <View className="flex-row justify-between items-start mb-3">
-        <View className="flex-1 mr-3">
-          <Text className="text-lg font-semibold text-gray-900 mb-1">
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
+        <View style={{ flex: 1, marginRight: 12 }}>
+          <Text style={{ fontSize: currentFontSizes.lg, fontWeight: '600', color: theme.text, marginBottom: 4 }}>
             {content.rfiName || 'N/A'}
           </Text>
         </View>
@@ -385,70 +406,70 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
         {/* Ask AI Button */}
         <TouchableOpacity
           onPress={() => handleAskAI(content)}
-          className="bg-primary-600 p-2 rounded-lg"
+          style={{ backgroundColor: theme.primary, padding: 8, borderRadius: 8 }}
         >
-          <Ionicons name="chatbubble-ellipses" size={20} color="white" />
+          <Ionicons name="chatbubble-ellipses" size={currentFontSizes.lg} color="white" />
         </TouchableOpacity>
       </View>
 
       {/* Description */}
-      <Text className="text-gray-600 text-sm mb-4 leading-5">
+      <Text style={{ color: theme.textSecondary, fontSize: currentFontSizes.sm, marginBottom: 16, lineHeight: currentFontSizes.sm * 1.4 }}>
         {content.rfiTemplateDescription || 'No description available'}
       </Text>
 
       {/* Details Grid */}
-      <View className="space-y-3">
+      <View style={{ gap: 12 }}>
         {/* First Row */}
-        <View className="flex-row">
-          <View className="flex-1 mr-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">DOMAIN</Text>
-            <Text className="text-sm text-gray-900">{content.data[0]?.domain || 'N/A'}</Text>
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>DOMAIN</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{content.data[0]?.domain || 'N/A'}</Text>
           </View>
-          <View className="flex-1 ml-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">DEPARTMENT</Text>
-            <Text className="text-sm text-gray-900">{content.data[0]?.department || 'N/A'}</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>DEPARTMENT</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{content.data[0]?.department || 'N/A'}</Text>
           </View>
         </View>
 
         {/* Second Row */}
-        <View className="flex-row">
-          <View className="flex-1 mr-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">CATEGORY</Text>
-            <Text className="text-sm text-gray-900">{content.data[0]?.searchedCategory || 'N/A'}</Text>
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>CATEGORY</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{content.data[0]?.searchedCategory || 'N/A'}</Text>
           </View>
-          <View className="flex-1 ml-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">PROJECT</Text>
-            <Text className="text-sm text-gray-900">{content.project || 'N/A'}</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>PROJECT</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{content.project || 'N/A'}</Text>
           </View>
         </View>
 
         {/* Third Row */}
-        <View className="flex-row">
-          <View className="flex-1 mr-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">CONTENT LIBRARY</Text>
-            <Text className="text-sm text-gray-900">{content.data[0]?.contentLibrary || 'N/A'}</Text>
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>CONTENT LIBRARY</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{content.data[0]?.contentLibrary || 'N/A'}</Text>
           </View>
-          <View className="flex-1 ml-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">FILES</Text>
-            {content.files?.originalName ? (
-              <TouchableOpacity onPress={() => handleViewFile(content.files.originalName)}>
-                <Text className="text-sm text-primary-600 underline">{content.files.originalName}</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>FILES</Text>
+            {content.files && content.files.originalName && content.files.fileId ? (
+              <TouchableOpacity onPress={() => handleViewFile(content.files.originalName, content.files.fileId)}>
+                <Text style={{ fontSize: currentFontSizes.sm, color: theme.primary, textDecorationLine: 'underline' }}>{content.files.originalName}</Text>
               </TouchableOpacity>
             ) : (
-              <Text className="text-sm text-gray-400">No files</Text>
+              <Text style={{ fontSize: currentFontSizes.sm, color: theme.textSecondary, opacity: 0.7 }}>No files</Text>
             )}
           </View>
         </View>
 
         {/* Fourth Row - Dates */}
-        <View className="flex-row">
-          <View className="flex-1 mr-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">CREATED TS</Text>
-            <Text className="text-sm text-gray-900">{formatDate(content.createdAt)}</Text>
+        <View style={{ flexDirection: 'row' }}>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>CREATED TS</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{formatDate(content.createdAt)}</Text>
           </View>
-          <View className="flex-1 ml-2">
-            <Text className="text-xs font-medium text-gray-500 mb-1">UPDATED TS</Text>
-            <Text className="text-sm text-gray-900">{formatDate(content.updatedAt)}</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>UPDATED TS</Text>
+            <Text style={{ fontSize: currentFontSizes.sm, color: theme.text }}>{formatDate(content.updatedAt)}</Text>
           </View>
         </View>
       </View>
@@ -468,45 +489,49 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
     };
 
     return (
-      <View className="bg-white rounded-lg border border-gray-200 p-4 mt-4">
-        <Text className="text-sm text-gray-600 text-center mb-4">
+      <View style={{ backgroundColor: theme.surface, borderRadius: 8, borderWidth: 1, borderColor: theme.border, padding: 16, marginTop: 16 }}>
+        <Text style={{ fontSize: currentFontSizes.sm, color: theme.textSecondary, textAlign: 'center', marginBottom: 16 }}>
           Showing {((currentPage - 1) * itemsPerPage) + 1} to{' '}
           {Math.min(currentPage * itemsPerPage, filteredData.length)} of{' '}
           {filteredData.length} results
         </Text>
 
-        <View className="flex-row items-center justify-center space-x-4">
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
           <TouchableOpacity
             onPress={handlePrevious}
             disabled={currentPage === 1}
-            className={`p-2 rounded-lg border ${
-              currentPage === 1 
-                ? 'bg-gray-100 border-gray-200' 
-                : 'bg-white border-primary-300'
-            }`}
+            style={{
+              padding: 8, 
+              borderRadius: 8, 
+              borderWidth: 1,
+              backgroundColor: currentPage === 1 ? theme.border : theme.surface,
+              borderColor: currentPage === 1 ? theme.border : theme.primary
+            }}
           >
             <Ionicons 
               name="chevron-back" 
-              size={16} 
-              color={currentPage === 1 ? '#9ca3af' : '#2563eb'} 
+              size={currentFontSizes.base} 
+              color={currentPage === 1 ? theme.textSecondary : theme.primary} 
             />
           </TouchableOpacity>
 
-          <Text className="text-primary-600 font-medium">{currentPage} of {totalPages}</Text>
+          <Text style={{ color: theme.primary, fontWeight: '500', fontSize: currentFontSizes.base }}>{currentPage} of {totalPages}</Text>
 
           <TouchableOpacity
             onPress={handleNext}
             disabled={currentPage === totalPages}
-            className={`p-2 rounded-lg border ${
-              currentPage === totalPages 
-                ? 'bg-gray-100 border-gray-200' 
-                : 'bg-white border-primary-300'
-            }`}
+            style={{
+              padding: 8, 
+              borderRadius: 8, 
+              borderWidth: 1,
+              backgroundColor: currentPage === totalPages ? theme.border : theme.surface,
+              borderColor: currentPage === totalPages ? theme.border : theme.primary
+            }}
           >
             <Ionicons 
               name="chevron-forward" 
-              size={16} 
-              color={currentPage === totalPages ? '#9ca3af' : '#2563eb'} 
+              size={currentFontSizes.base} 
+              color={currentPage === totalPages ? theme.textSecondary : theme.primary} 
             />
           </TouchableOpacity>
         </View>
@@ -515,50 +540,51 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      <StatusBar barStyle="dark-content" backgroundColor="#f9fafb" />
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
       
       {/* Header */}
-      <View className="bg-white border-b border-gray-200 px-4 py-4">
-        <Text className="text-2xl font-bold text-gray-900">Content Library</Text>
-        <Text className="text-sm text-gray-600 mt-1">
+      <View style={{ backgroundColor: theme.surface, borderBottomWidth: 1, borderBottomColor: theme.border, paddingHorizontal: 16, paddingVertical: 16 }}>
+        <Text style={{ fontSize: currentFontSizes['2xl'], fontWeight: 'bold', color: theme.text }}>Content Library</Text>
+        <Text style={{ fontSize: currentFontSizes.sm, color: theme.textSecondary, marginTop: 4 }}>
           {loading ? 'Loading...' : `${filteredData.length} content items available`}
         </Text>
       </View>
 
       <ScrollView 
-        className="flex-1"
+        style={{ flex: 1 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
         {/* Search Bar */}
-        <View className="bg-white mx-4 mt-4 rounded-lg border border-gray-200 shadow-sm">
-          <View className="flex-row items-center px-4 py-3">
-            <Ionicons name="search" size={20} color="#6b7280" />
+        <View style={{ backgroundColor: theme.surface, marginHorizontal: 16, marginTop: 16, borderRadius: 8, borderWidth: 1, borderColor: theme.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 }}>
+            <Ionicons name="search" size={currentFontSizes.lg} color={theme.textSecondary} />
             <TextInput
-              className="flex-1 ml-3 text-base text-gray-900"
+              style={{ flex: 1, marginLeft: 12, fontSize: currentFontSizes.base, color: theme.text }}
               placeholder="Search content..."
+              placeholderTextColor={theme.textSecondary}
               value={searchValue}
               onChangeText={setSearchValue}
               onSubmitEditing={handleSearch}
             />
             {searchValue.length > 0 && (
               <TouchableOpacity onPress={() => setSearchValue('')}>
-                <Ionicons name="close-circle" size={20} color="#6b7280" />
+                <Ionicons name="close-circle" size={currentFontSizes.lg} color={theme.textSecondary} />
               </TouchableOpacity>
             )}
           </View>
         </View>
 
         {/* Filters Section */}
-        <View className="bg-white mx-4 mt-4 rounded-lg border border-gray-200 shadow-sm p-4">
-          <Text className="text-base font-semibold text-gray-900 mb-4">Filters</Text>
+        <View style={{ backgroundColor: theme.surface, marginHorizontal: 16, marginTop: 16, borderRadius: 8, borderWidth: 1, borderColor: theme.border, padding: 16 }}>
+          <Text style={{ fontSize: currentFontSizes.base, fontWeight: '600', color: theme.text, marginBottom: 16 }}>Filters</Text>
           
-          <View className="space-y-4">
+          <View style={{ gap: 16 }}>
             {/* Domain & Department */}
-            <View className="flex-row gap-2">
-              <View className="flex-1">
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
                 <DropdownPicker
                   label="Domain"
                   value={selectedDomain}
@@ -570,7 +596,7 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
                   placeholder="Select Domain"
                 />
               </View>
-              <View className="flex-1">
+              <View style={{ flex: 1 }}>
                 <DropdownPicker
                   label="Department"
                   value={selectedDepartment}
@@ -585,8 +611,8 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
             </View>
 
             {/* Category & Content Library */}
-            <View className="flex-row gap-2 my-3">
-              <View className="flex-1">
+            <View style={{ flexDirection: 'row', gap: 8, marginVertical: 12 }}>
+              <View style={{ flex: 1 }}>
                 <DropdownPicker
                   label="Category"
                   value={selectedCategory}
@@ -598,7 +624,7 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
                   placeholder="Select Category"
                 />
               </View>
-              <View className="flex-1">
+              <View style={{ flex: 1 }}>
                 <DropdownPicker
                   label="Content Library"
                   value={selectedContentLibrary}
@@ -629,46 +655,46 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
           </View>
 
           {/* Action Buttons */}
-          <View className="flex-row gap-2 mt-6">
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 24 }}>
             <TouchableOpacity
               onPress={handleSearch}
-              className="flex-1 bg-primary-600 py-3 rounded-lg flex-row items-center justify-center"
+              style={{ flex: 1, backgroundColor: theme.primary, paddingVertical: 12, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
             >
-              <Ionicons name="search" size={16} color="white" />
-              <Text className="text-white font-medium ml-2">Search</Text>
+              <Ionicons name="search" size={currentFontSizes.base} color="white" />
+              <Text style={{ color: 'white', fontWeight: '500', marginLeft: 8, fontSize: currentFontSizes.base }}>Search</Text>
             </TouchableOpacity>
             
             <TouchableOpacity
               onPress={handleReset}
-              className="flex-1 border border-primary-600 py-3 rounded-lg flex-row items-center justify-center"
+              style={{ flex: 1, borderWidth: 1, borderColor: theme.primary, paddingVertical: 12, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}
             >
-              <Ionicons name="refresh" size={16} color="#2563eb" />
-              <Text className="text-primary-600 font-medium ml-2">Reset</Text>
+              <Ionicons name="refresh" size={currentFontSizes.base} color={theme.primary} />
+              <Text style={{ color: theme.primary, fontWeight: '500', marginLeft: 8, fontSize: currentFontSizes.base }}>Reset</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {/* Content List */}
-        <View className="mx-4 mt-4">
+        <View style={{ marginHorizontal: 16, marginTop: 16 }}>
           {loading ? (
-            <View className="bg-white rounded-lg p-8 items-center">
-              <ActivityIndicator size="large" color="#2563eb" />
-              <Text className="text-gray-600 mt-4">Loading content...</Text>
+            <View style={{ backgroundColor: theme.surface, borderRadius: 8, padding: 32, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={theme.primary} />
+              <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Loading content...</Text>
             </View>
           ) : error ? (
-            <View className="bg-white rounded-lg p-8 items-center">
+            <View style={{ backgroundColor: theme.surface, borderRadius: 8, padding: 32, alignItems: 'center' }}>
               <Ionicons name="alert-circle-outline" size={48} color="#ef4444" />
-              <Text className="text-lg font-medium text-gray-900 mt-4">
+              <Text style={{ fontSize: currentFontSizes.lg, fontWeight: '500', color: theme.text, marginTop: 16 }}>
                 Error Loading Content
               </Text>
-              <Text className="text-gray-600 text-center mt-2">
+              <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, fontSize: currentFontSizes.base }}>
                 {error}
               </Text>
               <TouchableOpacity
                 onPress={fetchContentData}
-                className="bg-primary-600 px-6 py-3 rounded-lg mt-4"
+                style={{ backgroundColor: theme.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8, marginTop: 16 }}
               >
-                <Text className="text-white font-medium">Retry</Text>
+                <Text style={{ color: 'white', fontWeight: '500', fontSize: currentFontSizes.base }}>Retry</Text>
               </TouchableOpacity>
             </View>
           ) : paginatedData.length > 0 ? (
@@ -677,26 +703,26 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
               {renderPagination()}
             </>
           ) : (
-            <View className="bg-white rounded-lg p-8 items-center">
-              <Ionicons name="document-outline" size={48} color="#9ca3af" />
-              <Text className="text-lg font-medium text-gray-900 mt-4">
+            <View style={{ backgroundColor: theme.surface, borderRadius: 8, padding: 32, alignItems: 'center' }}>
+              <Ionicons name="document-outline" size={48} color={theme.textSecondary} />
+              <Text style={{ fontSize: currentFontSizes.lg, fontWeight: '500', color: theme.text, marginTop: 16 }}>
                 No content found
               </Text>
-              <Text className="text-gray-600 text-center mt-2">
+              <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, fontSize: currentFontSizes.base }}>
                 Try adjusting your search or filters to find what you're looking for.
               </Text>
               <TouchableOpacity
                 onPress={handleReset}
-                className="bg-primary-600 px-6 py-3 rounded-lg mt-4"
+                style={{ backgroundColor: theme.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8, marginTop: 16 }}
               >
-                <Text className="text-white font-medium">Clear Filters</Text>
+                <Text style={{ color: 'white', fontWeight: '500', fontSize: currentFontSizes.base }}>Clear Filters</Text>
               </TouchableOpacity>
             </View>
           )}
         </View>
 
         {/* Bottom spacing */}
-        <View className="h-6" />
+        <View style={{ height: 24 }} />
       </ScrollView>
 
       {/* PDF Viewer Modal */}
@@ -705,45 +731,50 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
         animationType="slide"
         presentationStyle="fullScreen"
       >
-        <SafeAreaView className="flex-1 bg-white">
-          <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+        <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
+          <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
           
           {/* Header */}
-          <View className="bg-white border-b border-gray-200 px-4 py-4 flex-row items-center justify-between">
-            <View className="flex-1">
-              <Text className="text-lg font-semibold text-gray-900" numberOfLines={1}>
+          <View style={{ backgroundColor: theme.surface, borderBottomWidth: 1, borderBottomColor: theme.border, paddingHorizontal: 16, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: currentFontSizes.lg, fontWeight: '600', color: theme.text }} numberOfLines={1}>
                 {pdfViewer.fileName}
               </Text>
             </View>
             <TouchableOpacity
               onPress={closePdfViewer}
-              className="p-2 rounded-full bg-gray-100 ml-4"
+              style={{ padding: 8, borderRadius: 20, backgroundColor: theme.border, marginLeft: 16 }}
             >
-              <Ionicons name="close" size={24} color="#374151" />
+              <Ionicons name="close" size={24} color={theme.text} />
             </TouchableOpacity>
           </View>
 
           {/* PDF Content using WebView */}
-          <View className="flex-1">
+          <View style={{ flex: 1 }}>
             {pdfViewer.pdfUrl ? (
               <WebView
                 source={{ uri: pdfViewer.pdfUrl }}
                 style={{ flex: 1 }}
                 startInLoadingState={true}
                 renderLoading={() => (
-                  <View className="flex-1 items-center justify-center bg-white">
-                    <ActivityIndicator size="large" color="#2563eb" />
-                    <Text className="text-gray-600 mt-4">Loading PDF...</Text>
+                  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background }}>
+                    <ActivityIndicator size="large" color={theme.primary} />
+                    <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Loading PDF...</Text>
                   </View>
                 )}
                 onError={(syntheticEvent) => {
                   const { nativeEvent } = syntheticEvent;
                   console.warn('WebView error: ', nativeEvent);
-                  Alert.alert('Error', 'Failed to load PDF');
+                  console.warn('PDF URL that failed:', pdfViewer.pdfUrl);
+                  Alert.alert('Error', `Failed to load PDF: ${pdfViewer.fileName}\n\nURL: ${pdfViewer.pdfUrl}\n\nThis might be because:\n• File doesn't exist on server\n• Wrong file ID\n• Server is not accessible`);
                 }}
                 onHttpError={(syntheticEvent) => {
                   const { nativeEvent } = syntheticEvent;
                   console.warn('WebView HTTP error: ', nativeEvent);
+                  console.warn('HTTP status code:', nativeEvent.statusCode);
+                  if (nativeEvent.statusCode === 404) {
+                    Alert.alert('File Not Found', `The file "${pdfViewer.fileName}" was not found on the server.\n\nURL: ${pdfViewer.pdfUrl}`);
+                  }
                 }}
                 scalesPageToFit={true}
                 bounces={false}
@@ -757,9 +788,9 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
                 allowUniversalAccessFromFileURLs={true}
               />
             ) : (
-              <View className="flex-1 items-center justify-center bg-white">
-                <ActivityIndicator size="large" color="#2563eb" />
-                <Text className="text-gray-600 mt-4">Loading PDF...</Text>
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background }}>
+                <ActivityIndicator size="large" color={theme.primary} />
+                <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Loading PDF...</Text>
               </View>
             )}
           </View>

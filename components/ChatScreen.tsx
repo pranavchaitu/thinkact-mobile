@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import EmailComposer from './EmailComposer';
+import { useTheme, useFontSizes, colors } from './ThemeProvider';
+import { useVoice } from '../hooks/useVoice';
 
 interface Message {
   id: string;
@@ -36,6 +38,17 @@ interface ChatScreenProps {
 }
 
 const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed }) => {
+  const { isDarkMode } = useTheme();
+  const theme = isDarkMode ? colors.dark : colors.light;
+  const currentFontSizes = useFontSizes();
+  
+  // Voice functionality
+  const { isRecording, startRecording, stopRecording, isSpeaking, speak, stopSpeaking } = useVoice({
+    onSpeechResult: (text: string) => {
+      setInputText(text);
+    },
+  });
+  
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
@@ -195,18 +208,27 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
   };
 
   const MessageBubble = ({ message }: { message: Message }) => (
-    <View className={`mb-4 ${message.isUser ? 'items-end' : 'items-start'}`}>
+    <View style={{
+      marginBottom: 16,
+      alignItems: message.isUser ? 'flex-end' : 'flex-start'
+    }}>
       <View
-        className={`max-w-xs px-4 py-3 rounded-2xl ${
-          message.isUser
-            ? 'bg-primary-600 rounded-tr-md'
-            : 'bg-gray-100 rounded-tl-md'
-        }`}
+        style={{
+          maxWidth: '80%',
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          borderRadius: 16,
+          backgroundColor: message.isUser ? theme.primary : theme.surface,
+          borderTopRightRadius: message.isUser ? 4 : 16,
+          borderTopLeftRadius: message.isUser ? 16 : 4,
+        }}
       >
         <Text
-          className={`text-base leading-5 ${
-            message.isUser ? 'text-white' : 'text-gray-900'
-          }`}
+          style={{
+            fontSize: currentFontSizes.base,
+            lineHeight: currentFontSizes.base * 1.25,
+            color: message.isUser ? '#FFFFFF' : theme.text,
+          }}
         >
           {message.text}
         </Text>
@@ -214,28 +236,49 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
       
       {/* Action buttons for AI messages */}
       {!message.isUser && (
-        <View className="flex-row items-center mt-2 px-2">
-          <Text className="text-xs text-gray-500 flex-1">
+        <View style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          marginTop: 8,
+          paddingHorizontal: 8
+        }}>
+          <Text style={{
+            fontSize: currentFontSizes.xs,
+            color: theme.textSecondary,
+            flex: 1
+          }}>
             {formatTime(message.timestamp)}
           </Text>
-          <View className="flex-row space-x-3">
+          <View style={{ flexDirection: 'row', gap: 12 }}>
             {/* Copy button */}
             <TouchableOpacity
               onPress={() => {
                 // In a real app, you'd copy to clipboard
                 Alert.alert('Copied', 'Message copied to clipboard');
               }}
-              className="p-1"
+              style={{ padding: 4 }}
             >
-              <Ionicons name="copy-outline" size={16} color="#6b7280" />
+              <Ionicons name="copy-outline" size={16} color={theme.textSecondary} />
             </TouchableOpacity>
             
             {/* Email button */}
             <TouchableOpacity
               onPress={() => handleEmailMessage(message)}
-              className="p-1"
+              style={{ padding: 4 }}
             >
-              <Ionicons name="mail-outline" size={16} color="#2563eb" />
+              <Ionicons name="mail-outline" size={16} color={theme.primary} />
+            </TouchableOpacity>
+            
+            {/* Speaker button */}
+            <TouchableOpacity
+              onPress={() => speak(message.text)}
+              style={{ padding: 4 }}
+            >
+              <Ionicons 
+                name={isSpeaking ? "volume-high" : "volume-medium-outline"} 
+                size={16} 
+                color={isSpeaking ? theme.primary : theme.textSecondary} 
+              />
             </TouchableOpacity>
             
             {/* Regenerate button */}
@@ -243,9 +286,9 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
               onPress={() => {
                 Alert.alert('Regenerate', 'This would regenerate the AI response');
               }}
-              className="p-1"
+              style={{ padding: 4 }}
             >
-              <Ionicons name="refresh-outline" size={16} color="#6b7280" />
+              <Ionicons name="refresh-outline" size={16} color={theme.textSecondary} />
             </TouchableOpacity>
           </View>
         </View>
@@ -253,7 +296,12 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
       
       {/* Timestamp for user messages */}
       {message.isUser && (
-        <Text className="text-xs text-gray-500 mt-1 px-2">
+        <Text style={{
+          fontSize: currentFontSizes.xs,
+          color: theme.textSecondary,
+          marginTop: 4,
+          paddingHorizontal: 8
+        }}>
           {formatTime(message.timestamp)}
         </Text>
       )}
@@ -261,45 +309,151 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
   );
 
   const TypingIndicator = () => (
-    <View className="items-start mb-4">
-      <View className="bg-gray-100 px-4 py-3 rounded-2xl rounded-tl-md">
-        <View className="flex-row space-x-1">
-          <View className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" />
-          <View className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{ animationDelay: '0.2s' }} />
-          <View className="w-2 h-2 bg-gray-400 rounded-full animate-pulse" style={{ animationDelay: '0.4s' }} />
+    <View style={{
+      alignItems: 'flex-start',
+      marginBottom: 16
+    }}>
+      <View style={{
+        backgroundColor: theme.surface,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderRadius: 16,
+        borderTopLeftRadius: 4
+      }}>
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          <View style={{
+            width: 8,
+            height: 8,
+            backgroundColor: theme.textSecondary,
+            borderRadius: 4,
+            opacity: 0.6
+          }} />
+          <View style={{
+            width: 8,
+            height: 8,
+            backgroundColor: theme.textSecondary,
+            borderRadius: 4,
+            opacity: 0.6
+          }} />
+          <View style={{
+            width: 8,
+            height: 8,
+            backgroundColor: theme.textSecondary,
+            borderRadius: 4,
+            opacity: 0.6
+          }} />
         </View>
       </View>
-      <Text className="text-xs text-gray-500 mt-1 px-2">
+      <Text style={{
+        fontSize: currentFontSizes.xs,
+        color: theme.textSecondary,
+        marginTop: 4,
+        paddingHorizontal: 8
+      }}>
         AI is typing...
       </Text>
     </View>
   );
 
+  // Recording indicator component
+  const RecordingIndicator = () => (
+    <View style={{
+      position: 'absolute',
+      top: 50,
+      left: 0,
+      right: 0,
+      backgroundColor: theme.primary,
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1000,
+    }}>
+      <View style={{
+        width: 8,
+        height: 8,
+        backgroundColor: '#FF4444',
+        borderRadius: 4,
+        marginRight: 8,
+      }} />
+      <Text style={{
+        color: '#FFFFFF',
+        fontSize: currentFontSizes.sm,
+        fontWeight: '500'
+      }}>
+        Recording... Tap microphone to stop
+      </Text>
+    </View>
+  );
+
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      <StatusBar barStyle="dark-content" backgroundColor="#f9fafb" />
+    <SafeAreaView style={{
+      flex: 1,
+      backgroundColor: theme.background
+    }}>
+      <StatusBar 
+        barStyle={isDarkMode ? "light-content" : "dark-content"} 
+        backgroundColor={theme.background} 
+      />
+      
+      {/* Recording Indicator */}
+      {isRecording && <RecordingIndicator />}
       
       {/* Header */}
-      <View className="bg-white border-b border-gray-200 px-4 py-4">
-        <View className="flex-row items-center">
-          <View className="w-8 h-8 bg-green-500 rounded-full items-center justify-center mr-3">
-            <View className="w-2 h-2 bg-white rounded-full" />
+      <View style={{
+        backgroundColor: theme.surface,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.border,
+        paddingHorizontal: 16,
+        paddingVertical: 16
+      }}>
+        <View style={{
+          flexDirection: 'row',
+          alignItems: 'center'
+        }}>
+          <View style={{
+            width: 32,
+            height: 32,
+            backgroundColor: '#10B981',
+            borderRadius: 16,
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: 12
+          }}>
+            <View style={{
+              width: 8,
+              height: 8,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 4
+            }} />
           </View>
           <View>
-            <Text className="text-lg font-semibold text-gray-900">AI Assistant</Text>
-            <Text className="text-sm text-green-600">Online</Text>
+            <Text style={{
+              fontSize: currentFontSizes.lg,
+              fontWeight: '600',
+              color: theme.text
+            }}>AI Assistant</Text>
+            <Text style={{
+              fontSize: currentFontSizes.sm,
+              color: '#10B981'
+            }}>Online</Text>
           </View>
         </View>
       </View>
 
       <KeyboardAvoidingView 
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
+        style={{ flex: 1 }}
       >
         {/* Messages */}
         <ScrollView
           ref={scrollViewRef}
-          className="flex-1 px-4 py-4"
+          style={{
+            flex: 1,
+            paddingHorizontal: 16,
+            paddingVertical: 16
+          }}
           showsVerticalScrollIndicator={false}
         >
           {messages.map((message) => (
@@ -310,19 +464,38 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
 
           {/* Quick Actions */}
           {messages.length === 1 && !isTyping && (
-            <View className="mt-4">
-              <Text className="text-sm font-medium text-gray-700 mb-3 text-center">
+            <View style={{ marginTop: 16 }}>
+              <Text style={{
+                fontSize: currentFontSizes.sm,
+                fontWeight: '500',
+                color: theme.text,
+                marginBottom: 12,
+                textAlign: 'center'
+              }}>
                 Quick Actions
               </Text>
-              <View className="space-y-2">
+              <View style={{ gap: 8 }}>
                 {quickActions.map((action, index) => (
                   <TouchableOpacity
                     key={index}
                     onPress={() => handleQuickAction(action.text)}
-                    className="bg-white border border-primary-200 rounded-lg p-3 flex-row items-center"
+                    style={{
+                      backgroundColor: theme.surface,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      borderRadius: 8,
+                      padding: 12,
+                      flexDirection: 'row',
+                      alignItems: 'center'
+                    }}
                   >
-                    <Ionicons name={action.icon as any} size={20} color="#2563eb" />
-                    <Text className="ml-3 text-primary-700 font-medium">{action.text}</Text>
+                    <Ionicons name={action.icon as any} size={20} color={theme.primary} />
+                    <Text style={{
+                      marginLeft: 12,
+                      color: theme.primary,
+                      fontWeight: '500',
+                      fontSize: currentFontSizes.base
+                    }}>{action.text}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -331,12 +504,36 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
         </ScrollView>
 
         {/* Input */}
-        <View className="bg-white border-t border-gray-200 px-4 py-3">
-          <View className="flex-row items-center space-x-3">
-            <View className="flex-1 flex-row items-center bg-gray-100 rounded-full px-4 py-2">
+        <View style={{
+          backgroundColor: theme.surface,
+          borderTopWidth: 1,
+          borderTopColor: theme.border,
+          paddingHorizontal: 16,
+          paddingVertical: 12
+        }}>
+          <View style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12
+          }}>
+            <View style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: theme.background,
+              borderRadius: 25,
+              paddingHorizontal: 16,
+              paddingVertical: 8
+            }}>
               <TextInput
-                className="flex-1 text-base text-gray-900"
+                style={{
+                  flex: 1,
+                  fontSize: currentFontSizes.base,
+                  color: theme.text,
+                  minHeight: 20
+                }}
                 placeholder="Ask about aviation content..."
+                placeholderTextColor={theme.textSecondary}
                 value={inputText}
                 onChangeText={setInputText}
                 multiline
@@ -344,22 +541,45 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
                 onSubmitEditing={() => sendMessage(inputText)}
                 blurOnSubmit={false}
               />
-              <TouchableOpacity className="ml-2">
-                <Ionicons name="attach-outline" size={24} color="#6b7280" />
+              
+              {/* Voice input button */}
+              <TouchableOpacity 
+                onPress={isRecording ? stopRecording : startRecording}
+                style={{ 
+                  marginLeft: 8, 
+                  backgroundColor: isRecording ? theme.primary : 'transparent',
+                  borderRadius: 20,
+                  padding: 6
+                }}
+              >
+                <Ionicons 
+                  name={isRecording ? "mic" : "mic-outline"} 
+                  size={20} 
+                  color={isRecording ? '#FFFFFF' : theme.textSecondary} 
+                />
+              </TouchableOpacity>
+              
+              <TouchableOpacity style={{ marginLeft: 8 }}>
+                <Ionicons name="attach-outline" size={24} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
             
             <TouchableOpacity
               onPress={() => sendMessage(inputText)}
               disabled={!inputText.trim() || isTyping}
-              className={`w-10 h-10 rounded-full items-center justify-center ${
-                inputText.trim() && !isTyping ? 'bg-primary-600' : 'bg-gray-300'
-              }`}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: inputText.trim() && !isTyping ? theme.primary : theme.textSecondary + '40'
+              }}
             >
               <Ionicons 
                 name="send" 
                 size={18} 
-                color={inputText.trim() && !isTyping ? 'white' : '#9ca3af'} 
+                color={inputText.trim() && !isTyping ? '#FFFFFF' : theme.textSecondary} 
               />
             </TouchableOpacity>
           </View>
