@@ -1,6 +1,6 @@
-import { Configuration } from 'react-native-msal';
+// import { Configuration } from 'react-native-msal';
 
-export const msalConfig: Configuration = {
+export const msalConfig = {
   auth: {
     clientId: '1f93b712-7883-4230-89a5-075505397233',
     authority: 'https://login.microsoftonline.com/cc3e2582-f533-4472-a704-ae6252d12f43',

@@ -20,6 +20,7 @@ import { WebView } from 'react-native-webview';
 import { Asset } from 'expo-asset';
 import DropdownPicker from './DropdownPicker';
 import { useTheme, useFontSizes, colors } from './ThemeProvider';
+import { useAuth } from './AuthProvider';
 
 interface ContentItem {
   _id: string;
@@ -59,19 +60,14 @@ interface ContentLibraryScreenProps {
   onNavigateToChat?: (query: string) => void;
 }
 
-// API Configuration
-// For mobile development, we need to use the host machine's IP address
-const getApiBaseUrl = () => {
-  const HOST_IP = '192.168.1.102'; // Your actual IP address
-  return `http://${HOST_IP}:3000`; // Same as web implementation
-};
-
-const API_BASE_URL = getApiBaseUrl();
+import { apiConfig, CONTENT_LIBRARY_API, checkApiHealth } from '../config/apiConfig';
+import { testNetworkConnectivity, getNetworkConfig } from '../utils/networkTest';
 
 const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateToChat }) => {
   const { isDarkMode } = useTheme();
   const theme = isDarkMode ? colors.dark : colors.light;
   const currentFontSizes = useFontSizes();
+  const { getAccessToken } = useAuth();
   // API and data states
   const [contentData, setContentData] = useState<ContentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -117,22 +113,24 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
       setLoading(true);
       setError(null);
       
-      console.log('Fetching from:', `${API_BASE_URL}/content-library`);
-      console.log('Full API URL:', `${API_BASE_URL}/content-library`);
+      console.log('Fetching from:', CONTENT_LIBRARY_API);
+      console.log('API Config:', apiConfig);
+      console.log('Environment:', process.env.NODE_ENV, '__DEV__:', __DEV__);
+      
+      // Skip health check and try direct API call
       
       // Add timeout and better error handling
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+      const timeoutId = setTimeout(() => controller.abort(), apiConfig.timeout);
       
-      // Note: In a real mobile app, you'd need to handle authentication
-      // For now, using the same endpoint as the web app
-      const response = await fetch(`${API_BASE_URL}/content-library`, {
+      // Simple headers like the working HTML frontend
+      const headers: { [key: string]: string } = {
+        'Content-Type': 'application/json',
+      };
+      
+      const response = await fetch(CONTENT_LIBRARY_API, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          // TODO: Add authorization header when implementing auth
-          // 'Authorization': `Bearer ${accessToken}`,
-        },
+        headers,
         signal: controller.signal,
       });
       
@@ -155,29 +153,35 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
         
         // Transform API data to match expected format
         const transformedContent = result.data.map((content: any) => {
-          console.log('Original content structure:', content);
-          console.log('Files array:', content.files);
-          // Extract content name from description (before the " - " separator if it exists)
-          const contentName = content.description && content.description.includes(' - ') 
-            ? content.description.split(' - ')[0] 
-            : content.description || 'Untitled';
+          console.log('🔄 Transforming content:', content._id);
+          console.log('📁 Files array length:', content.files?.length || 0);
           
-          // Extract actual description (after the " - " separator if it exists)
-          const actualDescription = content.description && content.description.includes(' - ')
-            ? content.description.split(' - ').slice(1).join(' - ')
-            : '';
+          // Extract content name and description from the description field
+          let contentName = 'Untitled Content';
+          let actualDescription = 'No description available';
+          
+          if (content.description) {
+            if (content.description.includes(' - ')) {
+              const parts = content.description.split(' - ');
+              contentName = parts[0].trim() || 'Untitled Content';
+              actualDescription = parts.slice(1).join(' - ').trim() || contentName;
+            } else {
+              contentName = content.description.trim() || 'Untitled Content';
+              actualDescription = contentName;
+            }
+          }
 
           const transformed = {
             _id: content._id,
             id: content._id,
             rfiName: contentName,
-            rfiTemplateDescription: actualDescription || contentName,
+            rfiTemplateDescription: actualDescription,
             contentLibrary: content.library || 'N/A',
             project: content.project || 'N/A',
-            files: content.files && content.files.length > 0 ? {
-              originalName: content.files[0].originalName,
-              filename: content.files[0].fileName,
-              fileId: content.files[0]._id, // Use the file's _id as fileId
+            files: (content.files && Array.isArray(content.files) && content.files.length > 0) ? {
+              originalName: content.files[0].originalName || 'Unknown File',
+              filename: content.files[0].fileName || '',
+              fileId: content.files[0]._id || '', // Use the file's _id as fileId
             } : null,
             data: [{
               id: `data-${content._id}`,
@@ -201,8 +205,9 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
             },
           };
           
-          console.log('Transformed item:', transformed.rfiName);
-          console.log('Transformed files:', transformed.files);
+          console.log('✅ Transformed item:', transformed.rfiName);
+          console.log('📄 File info:', transformed.files ? `${transformed.files.originalName} (${transformed.files.fileId})` : 'No files');
+          
           return transformed;
         });
 
@@ -222,9 +227,9 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
       let errorMessage = 'Failed to fetch content';
       if (err instanceof Error) {
         if (err.name === 'AbortError') {
-          errorMessage = 'Request timed out. Please check your connection.';
-        } else if (err.message.includes('Network request failed')) {
-          errorMessage = 'Network connection failed. Please check if the server is running and accessible.';
+          errorMessage = `Connection timed out after ${apiConfig.timeout/1000}s. Please ensure:\n• Your backend server is running on localhost:3000\n• Your phone and computer are on the same WiFi network\n• IP address ${apiConfig.baseUrl.split('//')[1]} is correct`;
+        } else if (err.message.includes('Network request failed') || err.message.includes('fetch')) {
+          errorMessage = `Network connection failed. Please check:\n• Backend server is running\n• Phone and computer on same WiFi\n• IP address is correct: ${apiConfig.baseUrl}`;
         } else {
           errorMessage = err.message;
         }
@@ -332,6 +337,27 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
     }
   };
 
+  // Network debugging function
+  const testNetwork = async () => {
+    try {
+      Alert.alert('Testing Network', 'Running connectivity test...', [{text: 'OK'}]);
+      const result = await testNetworkConnectivity();
+      const config = getNetworkConfig();
+      
+      console.log('🔍 Network Test Results:', result);
+      console.log('⚙️ Current Config:', config);
+      
+      Alert.alert(
+        'Network Test Results', 
+        `${result.message}\n\nConfig: ${config.apiBaseUrl}\nTimeout: ${config.timeout}ms`,
+        [{text: 'OK'}]
+      );
+    } catch (error) {
+      console.error('Network test error:', error);
+      Alert.alert('Test Error', String(error));
+    }
+  };
+
   const formatDate = (dateString: string) => {
     if (!dateString) return 'N/A';
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -341,55 +367,128 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
     });
   };
 
-  const handleViewFile = (fileName: string, fileId?: string) => {
-    let pdfUrl: string;
-    
-    if (fileId) {
-      // Use actual file from server
-      pdfUrl = `${API_BASE_URL}/content-library/file/${fileId}`;
-      console.log('Opening real file:', pdfUrl);
-    } else {
-      // Fallback to demo PDF
-      pdfUrl = getDemoPdfUrl();
-      console.log('Opening demo file:', pdfUrl);
+  const handleViewFile = async (fileName: string, fileId?: string) => {
+    if (!fileId) {
+      // Fallback to demo PDF if no file ID
+      const demoPdfUrl = getDemoPdfUrl();
+      console.log('📄 No fileId, using demo PDF:', demoPdfUrl);
+      
+      setPdfViewer({
+        isOpen: true,
+        fileName: fileName || 'Demo Document',
+        pdfUrl: demoPdfUrl
+      });
+      return;
     }
+
+    try {
+      console.log('🔗 Attempting to load real file with ID:', fileId);
+      console.log('📝 File name:', fileName);
+
+      // MOBILE PDF SOLUTION: Create different URLs for testing
+      const realFileUrl = `${CONTENT_LIBRARY_API}/file/${fileId}`;
+      console.log('📡 Backend file URL:', realFileUrl);
+
+      // Try multiple approaches for mobile PDF viewing
+      console.log('🧪 TESTING MOBILE PDF APPROACHES:');
+      
+      // Approach 1: PDF.js with real file URL
+      const pdfJsUrl = `https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(realFileUrl)}`;
+      console.log('🎯 Approach 1 - PDF.js with real URL:', pdfJsUrl);
+
+      // Approach 2: Google Docs Viewer (alternative)
+      const googleViewerUrl = `https://docs.google.com/viewer?url=${encodeURIComponent(realFileUrl)}&embedded=true`;
+      console.log('🎯 Approach 2 - Google Docs Viewer:', googleViewerUrl);
+
+      // Approach 3: Custom HTML with object/iframe fallback  
+      const customViewerUrl = createCustomMobilePdfViewer(realFileUrl, fileName);
+      console.log('🎯 Approach 3 - Custom mobile viewer created');
+
+      // For now, try PDF.js first (most reliable for the demo that was working)
+      let selectedUrl = pdfJsUrl;
+      let approachUsed = 'PDF.js Viewer';
+
+      // Option to try different approaches if PDF.js fails
+      if (process.env.NODE_ENV === 'development') {
+        // In development, you can change this to test different approaches:
+        // selectedUrl = googleViewerUrl; approachUsed = 'Google Docs Viewer';
+        // selectedUrl = customViewerUrl; approachUsed = 'Custom Mobile Viewer';
+      }
+
+      console.log(`✅ Using ${approachUsed} for mobile PDF viewing`);
+      console.log('🔗 Final URL:', selectedUrl);
+
+      setPdfViewer({
+        isOpen: true,
+        fileName: fileName || 'Document',
+        pdfUrl: selectedUrl
+      });
+
+    } catch (error) {
+      console.error('❌ Error preparing real file for viewing:', error);
+      
+      // Fallback to demo PDF on error
+      const demoPdfUrl = getDemoPdfUrl();
+      console.log('🔄 Falling back to demo PDF due to error');
+      
+      setPdfViewer({
+        isOpen: true,
+        fileName: fileName || 'Demo Document', 
+        pdfUrl: demoPdfUrl
+      });
+      
+      Alert.alert(
+        'File Loading Issue',
+        `Could not load the real file "${fileName}". Showing demo file instead.`,
+        [{ text: 'OK' }]
+      );
+    }
+  };
+
+  // Helper function to create custom mobile PDF viewer
+  const createCustomMobilePdfViewer = (fileUrl: string, fileName: string) => {
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Mobile PDF Viewer</title>
+          <style>
+            body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+            .header { background: #333; color: white; padding: 10px; text-align: center; }
+            .content { height: calc(100vh - 50px); }
+            .pdf-embed { width: 100%; height: 100%; border: none; }
+            .fallback { padding: 20px; text-align: center; color: #666; }
+            .fallback a { color: #007bff; text-decoration: none; }
+          </style>
+        </head>
+        <body>
+          <div class="header">📄 ${fileName || 'Document'}</div>
+          <div class="content">
+            <object class="pdf-embed" data="${fileUrl}" type="application/pdf">
+              <embed class="pdf-embed" src="${fileUrl}" type="application/pdf" />
+              <div class="fallback">
+                <p>PDF cannot be displayed in this browser.</p>
+                <p><a href="${fileUrl}" target="_blank">Click here to download the PDF</a></p>
+              </div>
+            </object>
+          </div>
+        </body>
+      </html>
+    `;
     
-    setPdfViewer({
-      isOpen: true,
-      fileName: fileName || 'Document',
-      pdfUrl: pdfUrl
-    });
+    return `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`;
   };
 
   const closePdfViewer = () => {
     setPdfViewer({ isOpen: false, fileName: '', pdfUrl: '' });
   };
 
+
   const getDemoPdfUrl = () => {
-    // Use external PDF that we know works
+    // Use PDF.js viewer for reliable display - this was working before
     const pdfUrl = 'https://www.pranav.works/self/resume.pdf';
-    
-    // Create HTML page with PDF.js viewer for the external PDF
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>PDF Viewer</title>
-          <style>
-            body { margin: 0; padding: 0; overflow: hidden; }
-            iframe { width: 100%; height: 100vh; border: none; }
-          </style>
-        </head>
-        <body>
-          <iframe src="https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(pdfUrl)}" 
-                  width="100%" height="100%" frameborder="0">
-          </iframe>
-        </body>
-      </html>
-    `;
-    
-    return `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`;
+    return `https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(pdfUrl)}`;
   };
 
 
@@ -452,7 +551,7 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
           <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={{ fontSize: currentFontSizes.xs, fontWeight: '500', color: theme.textSecondary, marginBottom: 4 }}>FILES</Text>
             {content.files && content.files.originalName && content.files.fileId ? (
-              <TouchableOpacity onPress={() => handleViewFile(content.files.originalName, content.files.fileId)}>
+              <TouchableOpacity onPress={() => handleViewFile(content.files?.originalName || 'Unknown File', content.files?.fileId)}>
                 <Text style={{ fontSize: currentFontSizes.sm, color: theme.primary, textDecorationLine: 'underline' }}>{content.files.originalName}</Text>
               </TouchableOpacity>
             ) : (
@@ -690,12 +789,20 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
               <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, fontSize: currentFontSizes.base }}>
                 {error}
               </Text>
-              <TouchableOpacity
-                onPress={fetchContentData}
-                style={{ backgroundColor: theme.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8, marginTop: 16 }}
-              >
-                <Text style={{ color: 'white', fontWeight: '500', fontSize: currentFontSizes.base }}>Retry</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+                <TouchableOpacity
+                  onPress={fetchContentData}
+                  style={{ backgroundColor: theme.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 }}
+                >
+                  <Text style={{ color: 'white', fontWeight: '500', fontSize: currentFontSizes.base }}>Retry</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={testNetwork}
+                  style={{ backgroundColor: '#10B981', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 }}
+                >
+                  <Text style={{ color: 'white', fontWeight: '500', fontSize: currentFontSizes.base }}>Test Network</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : paginatedData.length > 0 ? (
             <>
@@ -709,7 +816,7 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
                 No content found
               </Text>
               <Text style={{ color: theme.textSecondary, textAlign: 'center', marginTop: 8, fontSize: currentFontSizes.base }}>
-                Try adjusting your search or filters to find what you're looking for.
+                Try adjusting your search or filters to find what you&apos;re looking for.
               </Text>
               <TouchableOpacity
                 onPress={handleReset}
@@ -760,37 +867,68 @@ const ContentLibraryScreen: React.FC<ContentLibraryScreenProps> = ({ onNavigateT
                   <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background }}>
                     <ActivityIndicator size="large" color={theme.primary} />
                     <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Loading PDF...</Text>
+                    <Text style={{ color: theme.textSecondary, marginTop: 8, fontSize: currentFontSizes.xs, textAlign: 'center', opacity: 0.7 }}>
+                      {pdfViewer.fileName}
+                    </Text>
                   </View>
                 )}
                 onError={(syntheticEvent) => {
                   const { nativeEvent } = syntheticEvent;
                   console.warn('WebView error: ', nativeEvent);
                   console.warn('PDF URL that failed:', pdfViewer.pdfUrl);
-                  Alert.alert('Error', `Failed to load PDF: ${pdfViewer.fileName}\n\nURL: ${pdfViewer.pdfUrl}\n\nThis might be because:\n• File doesn't exist on server\n• Wrong file ID\n• Server is not accessible`);
+                  
+                  Alert.alert(
+                    'Error Loading PDF', 
+                    `Failed to load "${pdfViewer.fileName}"\n\nThis might be because:\n• File doesn't exist on server\n• Wrong file ID\n• Server is not accessible\n• Network connection issue`,
+                    [{ text: 'Close', onPress: closePdfViewer }]
+                  );
                 }}
-                onHttpError={(syntheticEvent) => {
-                  const { nativeEvent } = syntheticEvent;
-                  console.warn('WebView HTTP error: ', nativeEvent);
-                  console.warn('HTTP status code:', nativeEvent.statusCode);
-                  if (nativeEvent.statusCode === 404) {
-                    Alert.alert('File Not Found', `The file "${pdfViewer.fileName}" was not found on the server.\n\nURL: ${pdfViewer.pdfUrl}`);
-                  }
-                }}
-                scalesPageToFit={true}
-                bounces={false}
-                scrollEnabled={true}
-                showsHorizontalScrollIndicator={false}
-                showsVerticalScrollIndicator={false}
                 javaScriptEnabled={true}
                 domStorageEnabled={true}
                 allowFileAccess={true}
                 allowFileAccessFromFileURLs={true}
                 allowUniversalAccessFromFileURLs={true}
+                mixedContentMode="always"
+                originWhitelist={['*']}
+                onLoadStart={() => {
+                  console.log('🔄 WebView loading started');
+                  console.log('🔗 URL being loaded:', pdfViewer.pdfUrl);
+                  console.log('📱 URL type:', pdfViewer.pdfUrl.includes('mozilla.github.io') ? 'PDF.js Viewer' : 'Direct URL');
+                }}
+                onLoadEnd={() => {
+                  console.log('✅ WebView loaded - checking if PDF displays or downloads');
+                  console.log('🎯 Final loaded URL:', pdfViewer.pdfUrl);
+                }}
+                onMessage={(event) => {
+                  console.log('📱 WebView message:', event.nativeEvent.data);
+                }}
+                onShouldStartLoadWithRequest={(request) => {
+                  console.log('🔍 WebView navigation request:', request.url);
+                  
+                  // Check if this is a download attempt
+                  if (request.url.includes('/content-library/file/') && !request.url.includes('mozilla.github.io')) {
+                    console.log('🚫 DETECTED: Direct backend PDF URL - this might trigger download!');
+                    console.log('💡 URL that might download:', request.url);
+                  }
+                  
+                  return true;
+                }}
+                onHttpError={(syntheticEvent) => {
+                  const { nativeEvent } = syntheticEvent;
+                  console.warn('❌ HTTP Error in WebView:', nativeEvent.statusCode);
+                  console.warn('🔗 URL that failed:', nativeEvent.url);
+                  
+                  Alert.alert(
+                    'Network Error',
+                    `HTTP ${nativeEvent.statusCode} error loading PDF.\n\nURL: ${nativeEvent.url}\n\nThis might be a server or network issue.`,
+                    [{ text: 'Close', onPress: closePdfViewer }]
+                  );
+                }}
               />
             ) : (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background }}>
                 <ActivityIndicator size="large" color={theme.primary} />
-                <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Loading PDF...</Text>
+                <Text style={{ color: theme.textSecondary, marginTop: 16, fontSize: currentFontSizes.base }}>Preparing PDF...</Text>
               </View>
             )}
           </View>

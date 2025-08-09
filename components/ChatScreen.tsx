@@ -11,8 +11,11 @@ import {
   Platform,
   Modal,
   Alert,
+  Image,
+  ActionSheetIOS,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import EmailComposer from './EmailComposer';
 import { useTheme, useFontSizes, colors } from './ThemeProvider';
 import { useVoice } from '../hooks/useVoice';
@@ -22,8 +25,9 @@ interface Message {
   text: string;
   isUser: boolean;
   timestamp: Date;
-  type?: 'text' | 'content-list' | 'quick-actions';
+  type?: 'text' | 'content-list' | 'quick-actions' | 'image';
   data?: any;
+  imageUri?: string;
 }
 
 interface ContentSuggestion {
@@ -42,11 +46,23 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
   const theme = isDarkMode ? colors.dark : colors.light;
   const currentFontSizes = useFontSizes();
   
-  // Voice functionality
-  const { isRecording, startRecording, stopRecording, isSpeaking, speak, stopSpeaking } = useVoice({
+  // Voice functionality - Real speech-to-text like ChatGPT
+  const { 
+    isRecording, 
+    isListening, 
+    interimText, 
+    recognizedText,
+    startRecording, 
+    stopRecording, 
+    isSpeaking, 
+    speak, 
+    stopSpeaking
+  } = useVoice({
     onSpeechResult: (text: string) => {
+      console.log('🎯 Real speech transcribed:', text);
+      // Put the ACTUAL transcribed speech in the input box
       setInputText(text);
-    },
+    }
   });
   
   const [messages, setMessages] = useState<Message[]>([
@@ -192,6 +208,129 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
     setSelectedMessageForEmail(null);
   };
 
+  // Image picker functionality
+  const handleImagePicker = async () => {
+    try {
+      // Request permissions first
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Sorry, we need camera roll permissions to select images.');
+        return;
+      }
+
+      // Show options to user
+      const options = ['Take Photo', 'Choose from Library', 'Cancel'];
+      
+      if (Platform.OS === 'ios') {
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            options,
+            cancelButtonIndex: 2,
+          },
+          (buttonIndex) => {
+            if (buttonIndex === 0) {
+              openCamera();
+            } else if (buttonIndex === 1) {
+              openImageLibrary();
+            }
+          }
+        );
+      } else {
+        Alert.alert(
+          'Select Image',
+          'Choose an option',
+          [
+            { text: 'Take Photo', onPress: openCamera },
+            { text: 'Choose from Library', onPress: openImageLibrary },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+      }
+    } catch (error) {
+      console.error('Error in handleImagePicker:', error);
+      Alert.alert('Error', 'Failed to open image picker');
+    }
+  };
+
+  const openCamera = async () => {
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Sorry, we need camera permissions to take photos.');
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        sendImageMessage(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error opening camera:', error);
+      Alert.alert('Error', 'Failed to open camera');
+    }
+  };
+
+  const openImageLibrary = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        sendImageMessage(result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error opening image library:', error);
+      Alert.alert('Error', 'Failed to open image library');
+    }
+  };
+
+  const sendImageMessage = async (imageUri: string) => {
+    try {
+      // Add user image message
+      const userMessage: Message = {
+        id: Date.now().toString(),
+        text: 'Sent an image',
+        isUser: true,
+        timestamp: new Date(),
+        type: 'image',
+        imageUri: imageUri,
+      };
+
+      setMessages(prev => [...prev, userMessage]);
+      setIsTyping(true);
+
+      // Simulate AI response to the image
+      setTimeout(() => {
+        const aiResponse = generateImageAIResponse();
+        setMessages(prev => [...prev, aiResponse]);
+        setIsTyping(false);
+      }, 1000 + Math.random() * 2000);
+    } catch (error) {
+      console.error('Error sending image message:', error);
+      Alert.alert('Error', 'Failed to send image');
+    }
+  };
+
+  const generateImageAIResponse = (): Message => {
+    return {
+      id: Date.now().toString(),
+      text: "I can see the image you've shared! While I can process images, my main expertise is in aviation content and documentation. \n\nFor the best assistance, I can help you with:\n• Analyzing aviation-related diagrams or documents\n• Explaining aircraft components or procedures\n• Safety protocol interpretations\n• Technical documentation queries\n\nIs there something specific about aviation in this image you'd like me to help explain?",
+      isUser: false,
+      timestamp: new Date(),
+      type: 'text',
+    };
+  };
+
   useEffect(() => {
     scrollViewRef.current?.scrollToEnd({ animated: true });
   }, [messages, isTyping]);
@@ -215,23 +354,49 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
       <View
         style={{
           maxWidth: '80%',
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          paddingHorizontal: message.type === 'image' ? 4 : 16,
+          paddingVertical: message.type === 'image' ? 4 : 12,
           borderRadius: 16,
           backgroundColor: message.isUser ? theme.primary : theme.surface,
           borderTopRightRadius: message.isUser ? 4 : 16,
           borderTopLeftRadius: message.isUser ? 16 : 4,
         }}
       >
-        <Text
-          style={{
-            fontSize: currentFontSizes.base,
-            lineHeight: currentFontSizes.base * 1.25,
-            color: message.isUser ? '#FFFFFF' : theme.text,
-          }}
-        >
-          {message.text}
-        </Text>
+        {message.type === 'image' && message.imageUri ? (
+          <View>
+            <Image
+              source={{ uri: message.imageUri }}
+              style={{
+                width: 200,
+                height: 200,
+                borderRadius: 12,
+                marginBottom: 8,
+              }}
+              resizeMode="cover"
+            />
+            <Text
+              style={{
+                fontSize: currentFontSizes.sm,
+                color: message.isUser ? '#FFFFFF' : theme.text,
+                textAlign: 'center',
+                paddingHorizontal: 12,
+                paddingBottom: 8,
+              }}
+            >
+              {message.text}
+            </Text>
+          </View>
+        ) : (
+          <Text
+            style={{
+              fontSize: currentFontSizes.base,
+              lineHeight: currentFontSizes.base * 1.25,
+              color: message.isUser ? '#FFFFFF' : theme.text,
+            }}
+          >
+            {message.text}
+          </Text>
+        )}
       </View>
       
       {/* Action buttons for AI messages */}
@@ -363,26 +528,46 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
       left: 0,
       right: 0,
       backgroundColor: theme.primary,
-      paddingVertical: 8,
+      paddingVertical: 12,
       paddingHorizontal: 16,
-      flexDirection: 'row',
+      flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
       zIndex: 1000,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.25,
+      shadowRadius: 4,
+      elevation: 5,
     }}>
       <View style={{
-        width: 8,
-        height: 8,
-        backgroundColor: '#FF4444',
-        borderRadius: 4,
-        marginRight: 8,
-      }} />
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 4,
+      }}>
+        <View style={{
+          width: 8,
+          height: 8,
+          backgroundColor: '#FF4444',
+          borderRadius: 4,
+          marginRight: 8,
+        }} />
+        <Text style={{
+          color: '#FFFFFF',
+          fontSize: currentFontSizes.base,
+          fontWeight: '600'
+        }}>
+          {isListening ? '🎙️ Listening to your voice...' : '⏳ Processing your speech...'}
+        </Text>
+      </View>
+      
       <Text style={{
         color: '#FFFFFF',
-        fontSize: currentFontSizes.sm,
-        fontWeight: '500'
+        fontSize: currentFontSizes.xs,
+        opacity: 0.9,
+        textAlign: 'center'
       }}>
-        Recording... Tap microphone to stop
+        {isListening ? 'Speak now - I\'m capturing what you say!' : 'Converting your words to text...'}
       </Text>
     </View>
   );
@@ -529,17 +714,19 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
                 style={{
                   flex: 1,
                   fontSize: currentFontSizes.base,
-                  color: theme.text,
-                  minHeight: 20
+                  color: isRecording ? theme.primary : theme.text,
+                  minHeight: 20,
+                  fontStyle: isRecording ? 'italic' : 'normal'
                 }}
-                placeholder="Ask about aviation content..."
-                placeholderTextColor={theme.textSecondary}
-                value={inputText}
-                onChangeText={setInputText}
+                placeholder={isRecording ? "🎙️ Listening..." : "Ask about aviation content..."}
+                placeholderTextColor={isRecording ? theme.primary : theme.textSecondary}
+                value={isRecording && interimText ? interimText : inputText}
+                onChangeText={isRecording ? undefined : setInputText}
                 multiline
                 maxLength={500}
                 onSubmitEditing={() => sendMessage(inputText)}
                 blurOnSubmit={false}
+                editable={!isRecording}
               />
               
               {/* Voice input button */}
@@ -547,26 +734,36 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
                 onPress={isRecording ? stopRecording : startRecording}
                 style={{ 
                   marginLeft: 8, 
-                  backgroundColor: isRecording ? theme.primary : 'transparent',
+                  backgroundColor: isRecording ? '#FF4444' : theme.surface,
                   borderRadius: 20,
-                  padding: 6
+                  padding: 8,
+                  borderWidth: isRecording ? 2 : 1,
+                  borderColor: isRecording ? '#FF6666' : theme.border,
+                  shadowColor: isRecording ? '#FF4444' : 'transparent',
+                  shadowOffset: { width: 0, height: 2 },
+                  shadowOpacity: 0.3,
+                  shadowRadius: 4,
+                  elevation: isRecording ? 4 : 1,
                 }}
               >
                 <Ionicons 
-                  name={isRecording ? "mic" : "mic-outline"} 
+                  name={isRecording ? "stop" : "mic-outline"} 
                   size={20} 
-                  color={isRecording ? '#FFFFFF' : theme.textSecondary} 
+                  color={isRecording ? '#FFFFFF' : theme.primary} 
                 />
               </TouchableOpacity>
               
-              <TouchableOpacity style={{ marginLeft: 8 }}>
-                <Ionicons name="attach-outline" size={24} color={theme.textSecondary} />
+              <TouchableOpacity 
+                style={{ marginLeft: 8 }}
+                onPress={handleImagePicker}
+              >
+                <Ionicons name="camera-outline" size={24} color={theme.primary} />
               </TouchableOpacity>
             </View>
             
             <TouchableOpacity
               onPress={() => sendMessage(inputText)}
-              disabled={!inputText.trim() || isTyping}
+              disabled={(!inputText.trim() || isTyping) && !isRecording}
               style={{
                 width: 40,
                 height: 40,
@@ -595,6 +792,7 @@ const ChatScreen: React.FC<ChatScreenProps> = ({ initialQuery, onQueryProcessed 
           messageId={selectedMessageForEmail.id}
         />
       )}
+
     </SafeAreaView>
   );
 };

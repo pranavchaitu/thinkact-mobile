@@ -57,7 +57,7 @@ export const LoginScreen: React.FC = () => {
       {/* Info Section */}
       <View className="bg-blue-50 p-4 rounded-lg w-full">
         <Text className="text-blue-800 font-medium mb-2">
-          What you'll get access to:
+          What you&apos;ll get access to:
         </Text>
         <Text className="text-blue-700 mb-1">• Aviation content library</Text>
         <Text className="text-blue-700 mb-1">• AI-powered search assistant</Text>

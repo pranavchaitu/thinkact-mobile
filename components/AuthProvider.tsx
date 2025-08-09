@@ -69,7 +69,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       responseType: AuthSession.ResponseType.Code,
       redirectUri,
       usePKCE: true,
-      additionalParameters: {},
+      // additionalParameters: {},
     },
     discovery
   );

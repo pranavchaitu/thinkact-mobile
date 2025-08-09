@@ -3,32 +3,36 @@
     "name": "ThinkAct",
     "slug": "thinkact-mobile",
     "version": "1.0.0",
-
+    "scheme": "thinkact",
     "web": {
       "favicon": "./assets/favicon.png"
     },
-
     "experiments": {
       "tsconfigPaths": true
     },
-
-    "plugins": [],
-
+    "plugins": [
+      "./plugins/android-network-security.js"
+    ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-
     "userInterfaceStyle": "automatic",
-
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
-    "assetBundlePatterns": ["**/*"],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.thinkactmobile",
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "This app needs access to the microphone to record voice messages for the AI assistant."
+        "NSMicrophoneUsageDescription": "This app needs access to the microphone to record voice messages for the AI assistant.",
+        "NSSpeechRecognitionUsageDescription": "This app needs access to speech recognition to convert your voice to text for the AI assistant.",
+        "NSCameraUsageDescription": "This app needs access to the camera to take photos and send them in chat.",
+        "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to select images for sharing in chat.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -37,8 +41,17 @@
         "backgroundColor": "#ffffff"
       },
       "permissions": [
-        "RECORD_AUDIO"
-      ]
+        "RECORD_AUDIO",
+        "INTERNET",
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE"
+      ],
+      "package": "com.anonymous.thinkactmobile"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "35fad9ce-834f-4160-8a56-d4266e7da487"
+      }
     }
   }
 }
